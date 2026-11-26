@@ -1,0 +1,36 @@
+
+[00:50:18] $ docker pull ubuntu:24.04 2>&1 | tail -2
+Status: Downloaded newer image for ubuntu:24.04
+docker.io/library/ubuntu:24.04
+
+[00:50:31] $ docker image inspect ubuntu:24.04 --format "{{.Id}} {{index .RepoDigests 0}}"
+sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+
+[00:50:31] $ docker build -t hw5/pairs-job:1.0 . 2>&1 | tail -3
+#9 unpacking to docker.io/hw5/pairs-job:1.0
+#9 unpacking to docker.io/hw5/pairs-job:1.0 1.0s done
+#9 DONE 4.3s
+
+[00:51:56] $ docker build -t hw5/rustfs:1.0.1 -f Dockerfile.rustfs bin 2>&1 | tail -3
+#7 unpacking to docker.io/hw5/rustfs:1.0.1
+#7 unpacking to docker.io/hw5/rustfs:1.0.1 1.7s done
+#7 DONE 10.6s
+
+[00:52:20] $ docker images "hw5/*"
+WARNING: This output is designed for human readability. For machine-readable output, please use --format.
+IMAGE               ID             DISK USAGE   CONTENT SIZE   EXTRA
+hw5/pairs-job:1.0   93001174703b        305MB         57.9MB        
+hw5/rustfs:1.0.1    c13420003092        486MB          131MB        
+hw5/toolbox:1.0     a0fed6827cba        802MB          185MB   U    
+
+[00:52:20] $ docker run --rm --entrypoint python3 hw5/pairs-job:1.0 -c "import sys, boto3; print(\"python\", sys.version.split()[0], \"boto3\", boto3.__version__)"
+python 3.12.3 boto3 1.34.46
+
+[00:52:21] $ kind load docker-image --name hw5 hw5/pairs-job:1.0 hw5/rustfs:1.0.1 2>&1
+Image: "hw5/pairs-job:1.0" with ID "sha256:93001174703be966ab13e48206688ece461f6a4e125d4579e177714d2ae8ffcc" not yet present on node "hw5-control-plane", loading...
+Image: "hw5/rustfs:1.0.1" with ID "sha256:c1342000309294c0c42643f806c5067467bb3e5922dcaf343e876feb705e86e2" not yet present on node "hw5-control-plane", loading...
+
+[00:52:41] $ docker exec hw5-control-plane crictl images | grep -E 'IMAGE|hw5'
+IMAGE                                           TAG                  IMAGE ID            SIZE
+docker.io/hw5/pairs-job                         1.0                  ee28134517478       57.9MB
+docker.io/hw5/rustfs                            1.0.1                b7e3cce20c9ef       131MB

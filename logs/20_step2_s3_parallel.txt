@@ -1,0 +1,182 @@
+=== 2.1 RustFS в кластере
+
+[00:53:43] $ kubectl apply -f 20-rustfs.yaml
+service/rustfs created
+statefulset.apps/rustfs created
+Waiting for statefulset spec update to be observed...
+Waiting for 1 pods to be ready...
+Waiting for 1 pods to be ready...
+partitioned roll out complete: 1 new pods have been updated...
+
+[00:53:49] $ kubectl get statefulset,pod,svc -n hw5 -l app=rustfs -o wide; kubectl get svc -n hw5 rustfs
+NAME           READY   STATUS    RESTARTS   AGE   IP            NODE                NOMINATED NODE   READINESS GATES
+pod/rustfs-0   1/1     Running   0          6s    10.244.0.13   hw5-control-plane   <none>           <none>
+NAME     TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)             AGE
+rustfs   ClusterIP   10.96.22.86   <none>        9000/TCP,9001/TCP   6s
+
+[00:53:49] $ kubectl get pvc -n hw5
+NAME             STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+data0-rustfs-0   Bound    pvc-49828db4-e275-476b-8e51-20daea006acd   2Gi        RWO            standard       <unset>                 6s
+data1-rustfs-0   Bound    pvc-f763703c-c596-4075-a398-e44cf1b32fb3   2Gi        RWO            standard       <unset>                 6s
+data2-rustfs-0   Bound    pvc-9cafcf66-51e0-48a9-ac1c-7b5649123e48   2Gi        RWO            standard       <unset>                 6s
+data3-rustfs-0   Bound    pvc-576d668e-e35a-486c-aab7-8b833d33b90b   2Gi        RWO            standard       <unset>                 6s
+
+[00:53:49] $ kubectl exec -n hw5 rustfs-0 -- rustfs --version | head -1
+rustfs 1.0.1
+
+[00:53:50] $ kubectl exec -n hw5 rustfs-0 -- sh -c "ls /data; df -h /data/rustfs0 | tail -1"
+rustfs0
+rustfs1
+rustfs2
+rustfs3
+/dev/sde       1007G   32G  925G   4% /data/rustfs0
+
+=== 2.2 Перенос объекта из хранилища ДЗ 2 (контейнер вне кластера) в RustFS кластера
+
+[00:53:50] $ kubectl apply -f 21-migrate-job.yaml
+job.batch/s3-migrate created
+
+[00:54:09] $ kubectl logs -n hw5 job/s3-migrate
+bucket created: hh-lake
+источник  http://172.20.0.4:9000/hh-lake/raw/it_vacancies_2024.csv: 847619384 байт, sha256 303db922b541e4440906f5a7e8be32fb55e8808f950ffddb8c272f1548212a65
+копирование: 10.6 s
+   847619384 s3://hh-lake/raw/it_vacancies_2024.csv
+назначение http://rustfs.hw5.svc.cluster.local:9000/hh-lake/raw/it_vacancies_2024.csv: 847619384 байт, sha256 303db922b541e4440906f5a7e8be32fb55e8808f950ffddb8c272f1548212a65
+SHA-256 совпадает
+
+[00:54:09] $ docker exec $NODE sh -c "du -sb /var/local-path-provisioner/*hw5_data*-rustfs-0"
+423994985	/var/local-path-provisioner/pvc-49828db4-e275-476b-8e51-20daea006acd_hw5_data0-rustfs-0
+423994985	/var/local-path-provisioner/pvc-576d668e-e35a-486c-aab7-8b833d33b90b_hw5_data3-rustfs-0
+423994985	/var/local-path-provisioner/pvc-9cafcf66-51e0-48a9-ac1c-7b5649123e48_hw5_data2-rustfs-0
+423994985	/var/local-path-provisioner/pvc-f763703c-c596-4075-a398-e44cf1b32fb3_hw5_data1-rustfs-0
+
+=== 2.3 Indexed Job: 8 частей, parallelism 3
+
+[00:54:09] $ kubectl apply -f 22-pairs-map.yaml
+job.batch/pairs-map created
+
+[00:54:13] $ kubectl get pods -n hw5 -l job-name=pairs-map -o wide
+NAME                READY   STATUS    RESTARTS   AGE   IP            NODE                NOMINATED NODE   READINESS GATES
+pairs-map-0-kkkzt   1/1     Running   0          4s    10.244.0.15   hw5-control-plane   <none>           <none>
+pairs-map-1-pgzxz   1/1     Running   0          4s    10.244.0.16   hw5-control-plane   <none>           <none>
+pairs-map-2-ftgsw   1/1     Running   0          4s    10.244.0.17   hw5-control-plane   <none>           <none>
+
+[00:54:29] $ kubectl get pods -n hw5 -l job-name=pairs-map --sort-by=.status.startTime -o custom-columns=POD:.metadata.name,INDEX:.metadata.annotations.batch\\.kubernetes\\.io/job-completion-index,START:.status.startTime,FINISH:.status.containerStatuses[0].state.terminated.finishedAt,REASON:.status.containerStatuses[0].state.terminated.reason
+POD                 INDEX   START                  FINISH                 REASON
+pairs-map-0-kkkzt   0       2026-11-26T21:54:09Z   2026-11-26T21:54:14Z   Completed
+pairs-map-1-pgzxz   1       2026-11-26T21:54:09Z   2026-11-26T21:54:14Z   Completed
+pairs-map-2-ftgsw   2       2026-11-26T21:54:09Z   2026-11-26T21:54:14Z   Completed
+pairs-map-3-5tvtr   3       2026-11-26T21:54:16Z   2026-11-26T21:54:19Z   Completed
+pairs-map-4-smh9m   4       2026-11-26T21:54:16Z   2026-11-26T21:54:19Z   Completed
+pairs-map-5-6t7k9   5       2026-11-26T21:54:16Z   2026-11-26T21:54:20Z   Completed
+pairs-map-6-nwbdr   6       2026-11-26T21:54:22Z   2026-11-26T21:54:25Z   Completed
+pairs-map-7-np5br   7       2026-11-26T21:54:22Z   2026-11-26T21:54:24Z   Completed
+
+[00:54:29] $ kubectl describe job -n hw5 pairs-map | grep -E "Completions|Parallelism|Completion Mode|Pods Statuses|Completed Indexes"
+Parallelism:        3
+Completions:        8
+Completion Mode:    Indexed
+Pods Statuses:      0 Active (0 Ready) / 8 Succeeded / 0 Failed
+Completed Indexes:  0-7
+
+[00:54:29] $ for p in $(kubectl get pods -n hw5 -l job-name=pairs-map --sort-by=.metadata.annotations.batch\\.kubernetes\\.io/job-completion-index -o name); do kubectl logs -n hw5 $p | grep -E "готова|пик памяти"; done
+00:54:14 [pairs-map-0] часть 0 готова: строк 28564, вакансий варианта 712, пар 5185, прочитано 106214567 байт
+00:54:14 [pairs-map-0] пик памяти: cgroup memory.peak = 243.5 МиБ, ru_maxrss = 249.7 МиБ, предел cgroup = 512 МиБ, время 3.5 с
+00:54:14 [pairs-map-1] часть 1 готова: строк 29196, вакансий варианта 790, пар 5550, прочитано 106214568 байт
+00:54:14 [pairs-map-1] пик памяти: cgroup memory.peak = 242.0 МиБ, ru_maxrss = 250.0 МиБ, предел cgroup = 512 МиБ, время 3.6 с
+00:54:14 [pairs-map-2] часть 2 готова: строк 28739, вакансий варианта 657, пар 5320, прочитано 106214568 байт
+00:54:14 [pairs-map-2] пик памяти: cgroup memory.peak = 245.2 МиБ, ru_maxrss = 249.6 МиБ, предел cgroup = 512 МиБ, время 3.5 с
+00:54:19 [pairs-map-3] часть 3 готова: строк 29086, вакансий варианта 912, пар 6145, прочитано 106214568 байт
+00:54:19 [pairs-map-3] пик памяти: cgroup memory.peak = 241.8 МиБ, ru_maxrss = 250.4 МиБ, предел cgroup = 512 МиБ, время 2.1 с
+00:54:19 [pairs-map-4] часть 4 готова: строк 28915, вакансий варианта 878, пар 6560, прочитано 106214568 байт
+00:54:19 [pairs-map-4] пик памяти: cgroup memory.peak = 241.7 МиБ, ru_maxrss = 250.3 МиБ, предел cgroup = 512 МиБ, время 2.2 с
+00:54:19 [pairs-map-5] часть 5 готова: строк 28444, вакансий варианта 715, пар 5854, прочитано 106214568 байт
+00:54:19 [pairs-map-5] пик памяти: cgroup memory.peak = 241.9 МиБ, ru_maxrss = 250.5 МиБ, предел cgroup = 512 МиБ, время 2.3 с
+00:54:25 [pairs-map-6] часть 6 готова: строк 28400, вакансий варианта 660, пар 5683, прочитано 106214568 байт
+00:54:25 [pairs-map-6] пик памяти: cgroup memory.peak = 242.3 МиБ, ru_maxrss = 250.1 МиБ, предел cgroup = 512 МиБ, время 1.5 с
+00:54:24 [pairs-map-7] часть 7 готова: строк 28044, вакансий варианта 741, пар 6342, прочитано 105952424 байт
+00:54:24 [pairs-map-7] пик памяти: cgroup memory.peak = 242.2 МиБ, ru_maxrss = 250.3 МиБ, предел cgroup = 512 МиБ, время 1.2 с
+
+[00:54:30] $ cat $REPO/logs/20_map_watch.txt
+00:54:09.716 pairs-map-0-kkkzt   0/1   Pending   0     0s
+00:54:09.723 pairs-map-1-pgzxz   0/1   Pending   0     0s
+00:54:09.727 pairs-map-0-kkkzt   0/1   Pending   0     0s
+00:54:09.731 pairs-map-2-ftgsw   0/1   Pending   0     0s
+00:54:09.734 pairs-map-1-pgzxz   0/1   Pending   0     0s
+00:54:09.736 pairs-map-2-ftgsw   0/1   Pending   0     0s
+00:54:09.745 pairs-map-0-kkkzt   0/1   ContainerCreating   0     0s
+00:54:09.753 pairs-map-2-ftgsw   0/1   ContainerCreating   0     0s
+00:54:09.760 pairs-map-1-pgzxz   0/1   ContainerCreating   0     0s
+00:54:10.646 pairs-map-2-ftgsw   1/1   Running             0     1s
+00:54:10.654 pairs-map-0-kkkzt   1/1   Running             0     1s
+00:54:10.668 pairs-map-1-pgzxz   1/1   Running             0     1s
+00:54:14.724 pairs-map-1-pgzxz   0/1   Completed           0     5s
+00:54:14.828 pairs-map-0-kkkzt   0/1   Completed           0     5s
+00:54:14.849 pairs-map-2-ftgsw   0/1   Completed           0     5s
+00:54:15.761 pairs-map-0-kkkzt   0/1   Completed           0     6s
+00:54:15.794 pairs-map-2-ftgsw   0/1   Completed           0     6s
+00:54:15.801 pairs-map-1-pgzxz   0/1   Completed           0     6s
+00:54:16.740 pairs-map-3-5tvtr   0/1   Pending             0     0s
+00:54:16.747 pairs-map-3-5tvtr   0/1   Pending             0     0s
+00:54:16.749 pairs-map-4-smh9m   0/1   Pending             0     0s
+00:54:16.758 pairs-map-5-6t7k9   0/1   Pending             0     0s
+00:54:16.762 pairs-map-5-6t7k9   0/1   Pending             0     0s
+00:54:16.765 pairs-map-4-smh9m   0/1   Pending             0     0s
+00:54:16.769 pairs-map-3-5tvtr   0/1   ContainerCreating   0     0s
+00:54:16.772 pairs-map-0-kkkzt   0/1   Completed           0     7s
+00:54:16.774 pairs-map-1-pgzxz   0/1   Completed           0     7s
+00:54:16.777 pairs-map-2-ftgsw   0/1   Completed           0     7s
+00:54:16.780 pairs-map-5-6t7k9   0/1   ContainerCreating   0     0s
+00:54:16.786 pairs-map-4-smh9m   0/1   ContainerCreating   0     0s
+00:54:17.683 pairs-map-4-smh9m   1/1   Running             0     1s
+00:54:17.694 pairs-map-3-5tvtr   1/1   Running             0     1s
+00:54:17.703 pairs-map-5-6t7k9   1/1   Running             0     1s
+00:54:20.695 pairs-map-5-6t7k9   0/1   Completed           0     4s
+00:54:20.703 pairs-map-3-5tvtr   0/1   Completed           0     4s
+00:54:20.711 pairs-map-4-smh9m   0/1   Completed           0     4s
+00:54:21.791 pairs-map-3-5tvtr   0/1   Completed           0     5s
+00:54:21.828 pairs-map-4-smh9m   0/1   Completed           0     5s
+00:54:21.840 pairs-map-5-6t7k9   0/1   Completed           0     5s
+00:54:22.711 pairs-map-6-nwbdr   0/1   Pending             0     0s
+00:54:22.718 pairs-map-6-nwbdr   0/1   Pending             0     0s
+00:54:22.720 pairs-map-7-np5br   0/1   Pending             0     0s
+00:54:22.725 pairs-map-7-np5br   0/1   Pending             0     0s
+00:54:22.734 pairs-map-6-nwbdr   0/1   ContainerCreating   0     0s
+00:54:22.738 pairs-map-3-5tvtr   0/1   Completed           0     6s
+00:54:22.741 pairs-map-4-smh9m   0/1   Completed           0     6s
+00:54:22.743 pairs-map-5-6t7k9   0/1   Completed           0     6s
+00:54:22.746 pairs-map-7-np5br   0/1   ContainerCreating   0     0s
+00:54:23.720 pairs-map-6-nwbdr   1/1   Running             0     1s
+00:54:23.731 pairs-map-7-np5br   1/1   Running             0     1s
+00:54:25.719 pairs-map-7-np5br   0/1   Completed           0     3s
+00:54:25.725 pairs-map-6-nwbdr   0/1   Completed           0     3s
+00:54:26.791 pairs-map-6-nwbdr   0/1   Completed           0     4s
+00:54:26.832 pairs-map-7-np5br   0/1   Completed           0     4s
+00:54:27.804 pairs-map-6-nwbdr   0/1   Completed           0     5s
+00:54:27.806 pairs-map-7-np5br   0/1   Completed           0     5s
+
+=== 2.4 Сведение частей и сверка с ДЗ 3
+
+[00:54:30] $ kubectl apply -f 23-pairs-reduce.yaml
+job.batch/pairs-reduce created
+
+[00:54:34] $ kubectl get pods -n hw5 -l job-name=pairs-reduce
+NAME                 READY   STATUS      RESTARTS   AGE
+pairs-reduce-zkspl   0/1     Completed   0          4s
+
+[00:54:34] $ kubectl logs -n hw5 job/pairs-reduce
+00:54:31 [pairs-reduce-zkspl] режим reduce: собрано 8 частей из s3://hh-lake/hw5/parallel/partials/
+00:54:31 [pairs-reduce-zkspl] итог: уникальных пар 23204, вхождений 121358, файл s3://hh-lake/hw5/parallel/k2_pairs.csv
+00:54:31 [pairs-reduce-zkspl] топ-10 пар навыков (ДЗ 5)                    | ДЗ 3
+00:54:31 [pairs-reduce-zkspl]  1. javascript + typescript       1654  | javascript + typescript 1654  совпадает
+00:54:31 [pairs-reduce-zkspl]  2. javascript + react            1406  | javascript + react 1406  совпадает
+00:54:31 [pairs-reduce-zkspl]  3. react + typescript            1320  | react + typescript 1320  совпадает
+00:54:31 [pairs-reduce-zkspl]  4. git + javascript              1307  | git + javascript 1307  совпадает
+00:54:31 [pairs-reduce-zkspl]  5. html + javascript             1058  | html + javascript 1058  совпадает
+00:54:31 [pairs-reduce-zkspl]  6. css + javascript               909  | css + javascript 909  совпадает
+00:54:31 [pairs-reduce-zkspl]  7. css + html                     842  | css + html 842  совпадает
+00:54:31 [pairs-reduce-zkspl]  8. git + typescript               790  | git + typescript 790  совпадает
+00:54:31 [pairs-reduce-zkspl]  9. html5 + javascript             780  | html5 + javascript 780  совпадает
+00:54:31 [pairs-reduce-zkspl] 10. css3 + javascript              757  | css3 + javascript 757  совпадает
+00:54:31 [pairs-reduce-zkspl] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:54:31 [pairs-reduce-zkspl] пик памяти: cgroup memory.peak = 57.9 МиБ, ru_maxrss = 65.0 МиБ, предел cgroup = 512 МиБ, время 0.3 с

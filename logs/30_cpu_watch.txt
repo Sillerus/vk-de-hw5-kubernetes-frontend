@@ -1,0 +1,15 @@
+00:54:35 cpu-first-n2rnm   Pending   <none>   <none>
+00:54:35 cpu-first-n2rnm   Pending   hw5-control-plane   <none>
+00:54:35 cpu-second-dwt5b   Pending   <none>              <none>
+00:54:35 cpu-first-n2rnm    Pending   hw5-control-plane   <none>
+00:54:35 cpu-second-dwt5b   Pending   <none>              <none>
+00:54:36 cpu-first-n2rnm    Running   hw5-control-plane   <none>
+00:55:05 cpu-first-n2rnm    Running   hw5-control-plane   Completed
+00:55:06 cpu-first-n2rnm    Succeeded   hw5-control-plane   Completed
+00:55:06 cpu-second-dwt5b   Pending     hw5-control-plane   <none>
+00:55:06 cpu-second-dwt5b   Pending     hw5-control-plane   <none>
+00:55:07 cpu-second-dwt5b   Running     hw5-control-plane   <none>
+00:55:07 cpu-first-n2rnm    Succeeded   hw5-control-plane   Completed
+00:55:18 cpu-second-dwt5b   Running     hw5-control-plane   Completed
+00:55:19 cpu-second-dwt5b   Succeeded   hw5-control-plane   Completed
+00:55:20 cpu-second-dwt5b   Succeeded   hw5-control-plane   Completed

@@ -1,0 +1,245 @@
+=== 3.0 Сколько CPU уже занято заявками на узле
+
+[00:54:34] $ kubectl describe node $NODE | sed -n "/Allocated resources/,/Events/p" | head -9
+Allocated resources:
+  (Total limits may be over 100 percent, i.e., overcommitted.)
+  Resource           Requests     Limits
+  --------           --------     ------
+  cpu                1200m (7%)   1100m (6%)
+  memory             802Mi (10%)  2438Mi (31%)
+  ephemeral-storage  0 (0%)       0 (0%)
+  hugepages-1Gi      0 (0%)       0 (0%)
+  hugepages-2Mi      0 (0%)       0 (0%)
+
+allocatable 16000m, уже заявлено 1200m, свободно 14800m -> заявка заданий шага 3 = 11100m (одно помещается, два: 22200m > 14800m)
+
+=== 3.1 Ожидание при нехватке CPU: два задания по 11100m
+
+[00:54:35] $ grep -B1 -A1 "cpu: ${JOB}m" 30-cpu-wait.yaml | head -3
+        resources:
+          requests: {cpu: 11100m, memory: 384Mi}
+          limits:   {cpu: 11100m, memory: 512Mi}
+
+[00:54:35] $ kubectl apply -f 30-cpu-wait.yaml
+job.batch/cpu-first created
+job.batch/cpu-second created
+
+[00:54:41] $ kubectl get pods -n hw5 -l step=3 -o wide
+NAME               READY   STATUS    RESTARTS   AGE   IP            NODE                NOMINATED NODE   READINESS GATES
+cpu-first-n2rnm    1/1     Running   0          6s    10.244.0.24   hw5-control-plane   <none>           <none>
+cpu-second-dwt5b   0/1     Pending   0          6s    <none>        <none>              <none>           <none>
+
+[00:54:41] $ kubectl describe pod -n hw5 -l job=cpu-second | sed -n "/^Events/,\$p"
+Events:
+  Type     Reason            Age   From               Message
+  ----     ------            ----  ----               -------
+  Warning  FailedScheduling  6s    default-scheduler  0/1 nodes are available: 1 Insufficient cpu. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.
+
+[00:55:22] $ cat $REPO/logs/30_cpu_watch.txt
+00:54:35 cpu-first-n2rnm   Pending   <none>   <none>
+00:54:35 cpu-first-n2rnm   Pending   hw5-control-plane   <none>
+00:54:35 cpu-second-dwt5b   Pending   <none>              <none>
+00:54:35 cpu-first-n2rnm    Pending   hw5-control-plane   <none>
+00:54:35 cpu-second-dwt5b   Pending   <none>              <none>
+00:54:36 cpu-first-n2rnm    Running   hw5-control-plane   <none>
+00:55:05 cpu-first-n2rnm    Running   hw5-control-plane   Completed
+00:55:06 cpu-first-n2rnm    Succeeded   hw5-control-plane   Completed
+00:55:06 cpu-second-dwt5b   Pending     hw5-control-plane   <none>
+00:55:06 cpu-second-dwt5b   Pending     hw5-control-plane   <none>
+00:55:07 cpu-second-dwt5b   Running     hw5-control-plane   <none>
+00:55:07 cpu-first-n2rnm    Succeeded   hw5-control-plane   Completed
+00:55:18 cpu-second-dwt5b   Running     hw5-control-plane   Completed
+00:55:19 cpu-second-dwt5b   Succeeded   hw5-control-plane   Completed
+00:55:20 cpu-second-dwt5b   Succeeded   hw5-control-plane   Completed
+
+[00:55:22] $ podevents hw5 "cpu-(first|second)"
+2026-11-26T21:54:35Z   Normal    SuccessfulCreate        cpu-second            Created pod: cpu-second-dwt5b
+2026-11-26T21:54:35Z   Normal    Created                 cpu-first-n2rnm       Created container: pairs
+2026-11-26T21:54:35Z   Normal    Started                 cpu-first-n2rnm       Started container pairs
+2026-11-26T21:54:35Z   Normal    SuccessfulCreate        cpu-first             Created pod: cpu-first-n2rnm
+2026-11-26T21:54:35Z   Normal    Scheduled               cpu-first-n2rnm       Successfully assigned hw5/cpu-first-n2rnm to hw5-control-plane
+2026-11-26T21:54:35Z   Warning   FailedScheduling        cpu-second-dwt5b      0/1 nodes are available: 1 Insufficient cpu. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.
+2026-11-26T21:54:35Z   Normal    Pulled                  cpu-first-n2rnm       Container image "docker.io/hw5/pairs-job:1.0" already present on machine
+2026-11-26T21:55:06Z   Normal    Scheduled               cpu-second-dwt5b      Successfully assigned hw5/cpu-second-dwt5b to hw5-control-plane
+2026-11-26T21:55:07Z   Normal    Created                 cpu-second-dwt5b      Created container: pairs
+2026-11-26T21:55:07Z   Normal    Started                 cpu-second-dwt5b      Started container pairs
+2026-11-26T21:55:07Z   Normal    Pulled                  cpu-second-dwt5b      Container image "docker.io/hw5/pairs-job:1.0" already present on machine
+2026-11-26T21:55:07Z   Normal    Completed               cpu-first             Job completed
+2026-11-26T21:55:20Z   Normal    Completed               cpu-second            Job completed
+
+[00:55:22] $ kubectl get pods -n hw5 -l step=3 -o custom-columns=POD:.metadata.name,CREATED:.metadata.creationTimestamp,STARTED:.status.startTime,FINISHED:.status.containerStatuses[0].state.terminated.finishedAt
+POD                CREATED                STARTED                FINISHED
+cpu-first-n2rnm    2026-11-26T21:54:35Z   2026-11-26T21:54:35Z   2026-11-26T21:55:04Z
+cpu-second-dwt5b   2026-11-26T21:54:35Z   2026-11-26T21:55:06Z   2026-11-26T21:55:17Z
+
+[00:55:22] $ kubectl logs -n hw5 job/cpu-second
+00:55:12 [cpu-second-dwt5b] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:55:12 [cpu-second-dwt5b] пик памяти: cgroup memory.peak = 253.4 МиБ, ru_maxrss = 261.5 МиБ, предел cgroup = 512 МиБ, время 5.1 с
+00:55:17 [cpu-second-dwt5b] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:55:17 [cpu-second-dwt5b] пик памяти: cgroup memory.peak = 253.4 МиБ, ru_maxrss = 261.4 МиБ, предел cgroup = 512 МиБ, время 5.0 с
+
+=== 3.2 Вытеснение: низкий приоритет работает, приходит высокий
+
+[00:55:22] $ kubectl apply -f 31-priorityclasses.yaml
+priorityclass.scheduling.k8s.io/hw5-low created
+priorityclass.scheduling.k8s.io/hw5-high created
+
+[00:55:22] $ kubectl get priorityclass hw5-low hw5-high
+NAME       VALUE    GLOBAL-DEFAULT   AGE   PREEMPTIONPOLICY
+hw5-low    1000     false            0s    Never
+hw5-high   100000   false            0s    PreemptLowerPriority
+
+[00:55:22] $ kubectl apply -f <(sed -n "1,/^---/p" 32-preemption.yaml | sed "\$d")
+job.batch/batch-low created
+
+[00:55:35] $ kubectl get pods -n hw5 -l job=batch-low -o wide
+NAME              READY   STATUS    RESTARTS   AGE   IP            NODE                NOMINATED NODE   READINESS GATES
+batch-low-scvpm   1/1     Running   0          12s   10.244.0.26   hw5-control-plane   <none>           <none>
+
+[00:55:35] $ kubectl apply -f 32-preemption.yaml
+job.batch/batch-low configured
+job.batch/urgent-high created
+
+[00:55:43] $ kubectl get pods -n hw5 -l "job in (batch-low,urgent-high)" -o custom-columns=POD:.metadata.name,PRIORITY:.spec.priority,CLASS:.spec.priorityClassName,PHASE:.status.phase,NOMINATED:.status.nominatedNodeName
+POD                 PRIORITY   CLASS      PHASE     NOMINATED
+urgent-high-g5pv2   100000     hw5-high   Running   <none>
+
+[00:56:40] $ cat $REPO/logs/32_preemption_watch.txt
+00:55:23 cpu-first-n2rnm    Succeeded   hw5-control-plane   Completed
+00:55:23 cpu-second-dwt5b   Succeeded   hw5-control-plane   Completed
+00:55:23 batch-low-scvpm    Pending     <none>              <none>
+00:55:23 batch-low-scvpm    Pending     hw5-control-plane   <none>
+00:55:23 batch-low-scvpm    Pending     hw5-control-plane   <none>
+00:55:23 batch-low-scvpm    Running     hw5-control-plane   <none>
+00:55:35 urgent-high-g5pv2   Pending     <none>              <none>
+00:55:35 urgent-high-g5pv2   Pending     <none>              <none>
+00:55:35 batch-low-scvpm     Running     hw5-control-plane   <none>
+00:55:35 batch-low-scvpm     Running     hw5-control-plane   <none>
+00:55:35 batch-low-scvpm     Running     hw5-control-plane   <none>
+00:55:40 batch-low-scvpm     Failed      hw5-control-plane   Error
+00:55:40 urgent-high-g5pv2   Pending     hw5-control-plane   <none>
+00:55:40 urgent-high-g5pv2   Pending     hw5-control-plane   <none>
+00:55:40 batch-low-scvpm     Failed      hw5-control-plane   Error
+00:55:41 batch-low-scvpm     Failed      hw5-control-plane   Error
+00:55:41 urgent-high-g5pv2   Running     hw5-control-plane   <none>
+00:55:50 batch-low-qtlq8     Pending     <none>              <none>
+00:55:50 batch-low-qtlq8     Pending     <none>              <none>
+00:55:51 urgent-high-g5pv2   Running     hw5-control-plane   Completed
+00:55:53 urgent-high-g5pv2   Succeeded   hw5-control-plane   Completed
+00:55:53 batch-low-qtlq8     Pending     hw5-control-plane   <none>
+00:55:53 batch-low-qtlq8     Pending     hw5-control-plane   <none>
+00:55:53 batch-low-qtlq8     Running     hw5-control-plane   <none>
+00:55:53 urgent-high-g5pv2   Succeeded   hw5-control-plane   Completed
+00:56:37 batch-low-qtlq8     Running     hw5-control-plane   Completed
+00:56:38 batch-low-qtlq8     Succeeded   hw5-control-plane   Completed
+00:56:39 batch-low-qtlq8     Succeeded   hw5-control-plane   Completed
+
+[00:56:40] $ podevents hw5 "batch-low|urgent-high" | grep -E "Preempt|FailedScheduling|Scheduled|Killing|SuccessfulCreate|Completed"
+2026-11-26T21:55:23Z   Normal    Scheduled               batch-low-scvpm       Successfully assigned hw5/batch-low-scvpm to hw5-control-plane
+2026-11-26T21:55:23Z   Normal    SuccessfulCreate        batch-low             Created pod: batch-low-scvpm
+2026-11-26T21:55:35Z   Normal    Killing                 batch-low-scvpm       Stopping container pairs
+2026-11-26T21:55:35Z   Warning   FailedScheduling        urgent-high-g5pv2     0/1 nodes are available: 1 Insufficient cpu.
+2026-11-26T21:55:35Z   Normal    SuccessfulCreate        urgent-high           Created pod: urgent-high-g5pv2
+2026-11-26T21:55:35Z   Normal    Preempted               batch-low-scvpm       Preempted by pod 8b197ba9-3648-4997-82ce-498a6cb4c8b9 on node hw5-control-plane
+2026-11-26T21:55:40Z   Normal    Scheduled               urgent-high-g5pv2     Successfully assigned hw5/urgent-high-g5pv2 to hw5-control-plane
+2026-11-26T21:55:50Z   Warning   FailedScheduling        batch-low-qtlq8       0/1 nodes are available: 1 Insufficient cpu. preemption: not eligible due to preemptionPolicy=Never.
+2026-11-26T21:55:50Z   Normal    SuccessfulCreate        batch-low             Created pod: batch-low-qtlq8
+2026-11-26T21:55:53Z   Normal    Scheduled               batch-low-qtlq8       Successfully assigned hw5/batch-low-qtlq8 to hw5-control-plane
+2026-11-26T21:55:54Z   Normal    Completed               urgent-high           Job completed
+2026-11-26T21:56:39Z   Normal    Completed               batch-low             Job completed
+
+[00:56:40] $ kubectl get pods -n hw5 -l "job in (batch-low,urgent-high)" -o custom-columns=POD:.metadata.name,CLASS:.spec.priorityClassName,PHASE:.status.phase,DISRUPTION:.status.conditions[?\(@.type==\"DisruptionTarget\"\)].reason,STARTED:.status.startTime
+POD                 CLASS      PHASE       DISRUPTION   STARTED
+batch-low-qtlq8     hw5-low    Succeeded   <none>       2026-11-26T21:55:53Z
+urgent-high-g5pv2   hw5-high   Succeeded   <none>       2026-11-26T21:55:40Z
+
+[00:56:40] $ kubectl describe job -n hw5 batch-low | grep -E "Pods Statuses|Pod Failure Policy" -A1 | head -4
+Pods Statuses:    0 Active (0 Ready) / 1 Succeeded / 0 Failed
+Pod Template:
+
+[00:56:40] $ kubectl logs -n hw5 job/urgent-high
+00:55:46 [urgent-high-g5pv2] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:55:46 [urgent-high-g5pv2] пик памяти: cgroup memory.peak = 252.8 МиБ, ru_maxrss = 260.4 МиБ, предел cgroup = 512 МиБ, время 5.1 с
+00:55:51 [urgent-high-g5pv2] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:55:51 [urgent-high-g5pv2] пик памяти: cgroup memory.peak = 253.4 МиБ, ru_maxrss = 261.5 МиБ, предел cgroup = 512 МиБ, время 5.2 с
+
+=== 3.3 Квота пространства имён
+
+[00:56:40] $ kubectl apply -f 33-quota.yaml
+namespace/hw5-quota created
+secret/s3-creds created
+resourcequota/hw5-quota created
+
+[00:56:40] $ kubectl describe resourcequota -n hw5-quota
+Name:            hw5-quota
+Namespace:       hw5-quota
+Resource         Used  Hard
+--------         ----  ----
+limits.cpu       0     2
+limits.memory    0     2Gi
+pods             0     4
+requests.cpu     0     1
+requests.memory  0     1536Mi
+
+[00:56:40] $ kubectl apply -f 34-quota-jobs.yaml
+job.batch/quota-a created
+job.batch/quota-b created
+
+[00:56:45] $ kubectl get pods -n hw5-quota
+NAME            READY   STATUS    RESTARTS   AGE
+quota-a-j2568   1/1     Running   0          4s
+
+[00:56:45] $ kubectl describe resourcequota -n hw5-quota
+Name:            hw5-quota
+Namespace:       hw5-quota
+Resource         Used   Hard
+--------         ----   ----
+limits.cpu       1      2
+limits.memory    992Mi  2Gi
+pods             1      4
+requests.cpu     500m   1
+requests.memory  992Mi  1536Mi
+
+[00:56:45] $ podevents hw5-quota "quota-b" | head -3
+2026-11-26T21:56:41Z   Warning   FailedCreate       quota-b         Error creating: pods "quota-b-pxxz7" is forbidden: exceeded quota: hw5-quota, requested: requests.memory=992Mi, used: requests.memory=992Mi, limited: requests.memory=1536Mi
+2026-11-26T21:56:42Z   Warning   FailedCreate       quota-b         Error creating: pods "quota-b-7zbgh" is forbidden: exceeded quota: hw5-quota, requested: requests.memory=992Mi, used: requests.memory=992Mi, limited: requests.memory=1536Mi
+2026-11-26T21:56:44Z   Warning   FailedCreate       quota-b         Error creating: pods "quota-b-6mb8h" is forbidden: exceeded quota: hw5-quota, requested: requests.memory=992Mi, used: requests.memory=992Mi, limited: requests.memory=1536Mi
+
+[00:56:45] $ kubectl apply -f 35-quota-noresources.yaml
+job.batch/quota-noresources created
+
+[00:56:48] $ podevents hw5-quota "quota-noresources" | head -2
+2026-11-26T21:56:45Z   Warning   FailedCreate       quota-noresources   Error creating: pods "quota-noresources-7qcbq" is forbidden: failed quota: hw5-quota: must specify limits.cpu for: pairs; limits.memory for: pairs; requests.cpu for: pairs; requests.memory for: pairs
+2026-11-26T21:56:46Z   Warning   FailedCreate       quota-noresources   Error creating: pods "quota-noresources-rbgpl" is forbidden: failed quota: hw5-quota: must specify limits.cpu for: pairs; limits.memory for: pairs; requests.cpu for: pairs; requests.memory for: pairs
+
+[00:57:07] $ cat $REPO/logs/33_quota_watch.txt
+00:56:41 quota-a-j2568   Pending   <none>   <none>
+00:56:41 quota-a-j2568   Pending   hw5-control-plane   <none>
+00:56:41 quota-a-j2568   Pending   hw5-control-plane   <none>
+00:56:42 quota-a-j2568   Running   hw5-control-plane   <none>
+00:56:50 quota-a-j2568   Running   hw5-control-plane   Completed
+00:56:51 quota-a-j2568   Succeeded   hw5-control-plane   Completed
+00:56:52 quota-a-j2568   Succeeded   hw5-control-plane   Completed
+00:56:56 quota-b-5fg92   Pending     <none>              <none>
+00:56:56 quota-b-5fg92   Pending     hw5-control-plane   <none>
+00:56:56 quota-b-5fg92   Pending     hw5-control-plane   <none>
+00:56:57 quota-b-5fg92   Running     hw5-control-plane   <none>
+00:57:02 quota-b-5fg92   Running     hw5-control-plane   Completed
+00:57:03 quota-b-5fg92   Succeeded   hw5-control-plane   Completed
+00:57:04 quota-b-5fg92   Succeeded   hw5-control-plane   Completed
+
+[00:57:07] $ kubectl get jobs -n hw5-quota
+NAME                STATUS     COMPLETIONS   DURATION   AGE
+quota-a             Complete   1/1           11s        26s
+quota-b             Complete   1/1           23s        26s
+quota-noresources   Running    0/1           22s        22s
+
+[00:57:07] $ kubectl get pods -n hw5-quota -o custom-columns=POD:.metadata.name,CREATED:.metadata.creationTimestamp,STARTED:.status.startTime,FINISHED:.status.containerStatuses[0].state.terminated.finishedAt,REASON:.status.containerStatuses[0].state.terminated.reason
+POD             CREATED                STARTED                FINISHED               REASON
+quota-a-j2568   2026-11-26T21:56:41Z   2026-11-26T21:56:41Z   2026-11-26T21:56:49Z   Completed
+quota-b-5fg92   2026-11-26T21:56:56Z   2026-11-26T21:56:56Z   2026-11-26T21:57:02Z   Completed
+
+[00:57:07] $ kubectl logs -n hw5-quota job/quota-b | tail -3
+00:57:01 [quota-b-5fg92] 10. css3 + javascript              757  | css3 + javascript 757  совпадает
+00:57:01 [quota-b-5fg92] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:57:01 [quota-b-5fg92] пик памяти: cgroup memory.peak = 821.1 МиБ, ru_maxrss = 823.8 МиБ, предел cgroup = 992 МиБ, время 5.2 с

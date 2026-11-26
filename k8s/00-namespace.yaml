@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hw5
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: s3-creds
+  namespace: hw5
+stringData:
+  RUSTFS_ACCESS_KEY: hhadmin
+  RUSTFS_SECRET_KEY: hhadmin-secret-2026

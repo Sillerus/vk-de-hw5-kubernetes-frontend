@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: quota-a, namespace: hw5-quota}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: pairs, step: "3", job: quota-a}
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pairs
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        args: ["single"]
+        env:
+        - {name: RUN, value: "quota-a"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 500m, memory: 992Mi}
+          limits:   {cpu: "1", memory: 992Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: quota-b, namespace: hw5-quota}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: pairs, step: "3", job: quota-b}
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pairs
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        args: ["single"]
+        env:
+        - {name: RUN, value: "quota-b"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 500m, memory: 992Mi}
+          limits:   {cpu: "1", memory: 992Mi}

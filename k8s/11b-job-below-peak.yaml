@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pairs-below
+  namespace: hw5
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: pairs, step: "1"}
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: pairs
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        args: ["single"]
+        env:
+        - {name: CHUNK_MB, value: "256"}
+        - {name: RUN, value: "pairs-below"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, valueFrom: {configMapKeyRef: {name: s3-endpoints, key: HOST_S3}}}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 500m, memory: 768Mi}
+          limits:   {cpu: "1", memory: 768Mi}

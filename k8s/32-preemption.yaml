@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: batch-low
+  namespace: hw5
+spec:
+  backoffLimit: 3
+  podFailurePolicy:
+    rules:
+    - action: Ignore
+      onPodConditions:
+      - type: DisruptionTarget
+  template:
+    metadata:
+      labels: {app: pairs, step: "3", job: batch-low}
+    spec:
+      restartPolicy: Never
+      priorityClassName: hw5-low
+      terminationGracePeriodSeconds: 5
+      containers:
+      - name: pairs
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        command: ["sh", "-c", "for i in $(seq 8); do python3 /app/pairs_job.py single --chunk-mb 64 | grep -E 'СОВПАЛ|пик памяти'; done"]
+        env:
+        - {name: RUN, value: "batch-low"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 11100m, memory: 384Mi}
+          limits:   {cpu: 11100m, memory: 512Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: urgent-high
+  namespace: hw5
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {app: pairs, step: "3", job: urgent-high}
+    spec:
+      restartPolicy: Never
+      priorityClassName: hw5-high
+      terminationGracePeriodSeconds: 5
+      containers:
+      - name: pairs
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        command: ["sh", "-c", "for i in $(seq 2); do python3 /app/pairs_job.py single --chunk-mb 64 | grep -E 'СОВПАЛ|пик памяти'; done"]
+        env:
+        - {name: RUN, value: "urgent-high"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 11100m, memory: 384Mi}
+          limits:   {cpu: 11100m, memory: 512Mi}

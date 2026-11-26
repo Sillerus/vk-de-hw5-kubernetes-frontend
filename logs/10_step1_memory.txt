@@ -1,0 +1,131 @@
+
+[00:53:15] $ kubectl apply -f 00-namespace.yaml
+namespace/hw5 unchanged
+secret/s3-creds configured
+
+=== 1.1 Предел памяти 256 МиБ при частях по 256 МиБ
+
+[00:53:15] $ kubectl apply -f 10-job-oom.yaml
+job.batch/pairs-oom created
+
+[00:53:19] $ kubectl get pods -n hw5 -l job-name=pairs-oom -o wide
+NAME              READY   STATUS      RESTARTS   AGE   IP           NODE                NOMINATED NODE   READINESS GATES
+pairs-oom-wfl98   0/1     OOMKilled   0          4s    10.244.0.5   hw5-control-plane   <none>           <none>
+
+[00:53:19] $ kubectl get pods -n hw5 -l job-name=pairs-oom -o jsonpath='{range .items[*]}{.metadata.name}{": reason="}{.status.containerStatuses[0].state.terminated.reason}{", exitCode="}{.status.containerStatuses[0].state.terminated.exitCode}{"\n"}{end}'
+pairs-oom-wfl98: reason=OOMKilled, exitCode=137
+
+[00:53:19] $ kubectl describe pod -n hw5 -l job-name=pairs-oom | grep -E "Limits|Requests|memory|cpu|State|Reason|Exit Code|QoS" 
+    State:          Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+    Limits:
+      cpu:     1
+      memory:  256Mi
+    Requests:
+      cpu:     500m
+      memory:  256Mi
+QoS Class:                   Burstable
+  Type    Reason     Age   From               Message
+
+[00:53:19] $ kubectl logs -n hw5 job/pairs-oom
+00:53:16 [pairs-oom-wfl98] режим single: s3://hh-lake/raw/it_vacancies_2024.csv (847619384 байт), части по 256 МиБ, предел памяти контейнера 256 МиБ
+
+[00:53:20] $ kubectl describe job -n hw5 pairs-oom | grep -A5 -E "^Events|Pods Statuses"
+Pods Statuses:    0 Active (0 Ready) / 0 Succeeded / 1 Failed
+Pod Template:
+  Labels:  app=pairs
+           batch.kubernetes.io/controller-uid=b493f2bb-76fa-45a1-bcbd-65f533dd2a43
+           batch.kubernetes.io/job-name=pairs-oom
+           controller-uid=b493f2bb-76fa-45a1-bcbd-65f533dd2a43
+--
+Events:
+  Type     Reason                Age   From            Message
+  ----     ------                ----  ----            -------
+  Normal   SuccessfulCreate      5s    job-controller  Created pod: pairs-oom-wfl98
+  Warning  BackoffLimitExceeded  1s    job-controller  Job has reached the specified backoff limit
+
+=== 1.2 Замер пика: предел 2 ГиБ, заявка 1 ГиБ
+
+[00:53:20] $ kubectl apply -f 11-job-measure.yaml
+job.batch/pairs-measure created
+
+[00:53:27] $ kubectl get pods -n hw5 -l job-name=pairs-measure
+NAME                  READY   STATUS      RESTARTS   AGE
+pairs-measure-d7cnm   0/1     Completed   0          7s
+
+[00:53:27] $ kubectl logs -n hw5 job/pairs-measure
+00:53:20 [pairs-measure-d7cnm] режим single: s3://hh-lake/raw/it_vacancies_2024.csv (847619384 байт), части по 256 МиБ, предел памяти контейнера 2048 МиБ
+00:53:22 [pairs-measure-d7cnm] часть 0: строк 73095, вакансий варианта 1885, память cgroup сейчас 303 МиБ, пик 556 МиБ
+00:53:23 [pairs-measure-d7cnm] часть 1: строк 73447, вакансий варианта 2106, память cgroup сейчас 305 МиБ, пик 816 МиБ
+00:53:25 [pairs-measure-d7cnm] часть 2: строк 71602, вакансий варианта 1767, память cgroup сейчас 307 МиБ, пик 818 МиБ
+00:53:25 [pairs-measure-d7cnm] часть 3: строк 11244, вакансий варианта 307, память cgroup сейчас 306 МиБ, пик 818 МиБ
+00:53:25 [pairs-measure-d7cnm] строк 229388, вакансий варианта 6065
+00:53:25 [pairs-measure-d7cnm] итог: уникальных пар 23204, вхождений 121358, файл s3://hh-lake/hw5/pairs-measure/k2_pairs.csv
+00:53:25 [pairs-measure-d7cnm] топ-10 пар навыков (ДЗ 5)                    | ДЗ 3
+00:53:25 [pairs-measure-d7cnm]  1. javascript + typescript       1654  | javascript + typescript 1654  совпадает
+00:53:25 [pairs-measure-d7cnm]  2. javascript + react            1406  | javascript + react 1406  совпадает
+00:53:25 [pairs-measure-d7cnm]  3. react + typescript            1320  | react + typescript 1320  совпадает
+00:53:25 [pairs-measure-d7cnm]  4. git + javascript              1307  | git + javascript 1307  совпадает
+00:53:25 [pairs-measure-d7cnm]  5. html + javascript             1058  | html + javascript 1058  совпадает
+00:53:25 [pairs-measure-d7cnm]  6. css + javascript               909  | css + javascript 909  совпадает
+00:53:25 [pairs-measure-d7cnm]  7. css + html                     842  | css + html 842  совпадает
+00:53:25 [pairs-measure-d7cnm]  8. git + typescript               790  | git + typescript 790  совпадает
+00:53:25 [pairs-measure-d7cnm]  9. html5 + javascript             780  | html5 + javascript 780  совпадает
+00:53:25 [pairs-measure-d7cnm] 10. css3 + javascript              757  | css3 + javascript 757  совпадает
+00:53:25 [pairs-measure-d7cnm] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:53:25 [pairs-measure-d7cnm] пик памяти: cgroup memory.peak = 818.0 МиБ, ru_maxrss = 823.8 МиБ, предел cgroup = 2048 МиБ, время 4.4 с
+
+пик по cgroup: 818.0 МиБ -> предел = пик x 1.2, округлённый вверх до 16 МиБ = 992Mi
+
+=== 1.3 Проверка: предел 768 МиБ, чуть ниже измеренного пика (пик - 48 МиБ, вниз до 16 МиБ)
+
+[00:53:27] $ kubectl apply -f 11b-job-below-peak.yaml
+job.batch/pairs-below created
+
+[00:53:34] $ kubectl get pods -n hw5 -l job-name=pairs-below
+NAME                READY   STATUS      RESTARTS   AGE
+pairs-below-zs6g4   0/1     OOMKilled   0          7s
+
+[00:53:34] $ kubectl logs -n hw5 job/pairs-below
+00:53:28 [pairs-below-zs6g4] режим single: s3://hh-lake/raw/it_vacancies_2024.csv (847619384 байт), части по 256 МиБ, предел памяти контейнера 768 МиБ
+00:53:30 [pairs-below-zs6g4] часть 0: строк 73095, вакансий варианта 1885, память cgroup сейчас 302 МиБ, пик 555 МиБ
+
+=== 1.4 Подобранный предел 992 МиБ (заявка памяти = предел, класс Guaranteed)
+
+[00:53:34] $ grep -A3 resources: 12-job-tuned.yaml
+        resources:
+          requests: {cpu: "1", memory: 992Mi}
+          limits:   {cpu: "1", memory: 992Mi}
+
+[00:53:34] $ kubectl apply -f 12-job-tuned.yaml
+job.batch/pairs-tuned created
+
+[00:53:42] $ kubectl get pods -n hw5 -l step=1 -o custom-columns=POD:.metadata.name,STATUS:.status.phase,REASON:.status.containerStatuses[0].state.terminated.reason,EXIT:.status.containerStatuses[0].state.terminated.exitCode,QOS:.status.qosClass,MEM_LIMIT:.spec.containers[0].resources.limits.memory
+POD                   STATUS      REASON      EXIT   QOS          MEM_LIMIT
+pairs-below-zs6g4     Failed      OOMKilled   137    Burstable    768Mi
+pairs-measure-d7cnm   Succeeded   Completed   0      Burstable    2Gi
+pairs-oom-wfl98       Failed      OOMKilled   137    Burstable    256Mi
+pairs-tuned-vl8bt     Succeeded   Completed   0      Guaranteed   992Mi
+
+[00:53:43] $ kubectl logs -n hw5 job/pairs-tuned
+00:53:35 [pairs-tuned-vl8bt] режим single: s3://hh-lake/raw/it_vacancies_2024.csv (847619384 байт), части по 256 МиБ, предел памяти контейнера 992 МиБ
+00:53:36 [pairs-tuned-vl8bt] часть 0: строк 73095, вакансий варианта 1885, память cgroup сейчас 301 МиБ, пик 556 МиБ
+00:53:37 [pairs-tuned-vl8bt] часть 1: строк 73447, вакансий варианта 2106, память cgroup сейчас 304 МиБ, пик 815 МиБ
+00:53:39 [pairs-tuned-vl8bt] часть 2: строк 71602, вакансий варианта 1767, память cgroup сейчас 306 МиБ, пик 818 МиБ
+00:53:39 [pairs-tuned-vl8bt] часть 3: строк 11244, вакансий варианта 307, память cgroup сейчас 306 МиБ, пик 818 МиБ
+00:53:39 [pairs-tuned-vl8bt] строк 229388, вакансий варианта 6065
+00:53:39 [pairs-tuned-vl8bt] итог: уникальных пар 23204, вхождений 121358, файл s3://hh-lake/hw5/pairs-tuned/k2_pairs.csv
+00:53:39 [pairs-tuned-vl8bt] топ-10 пар навыков (ДЗ 5)                    | ДЗ 3
+00:53:39 [pairs-tuned-vl8bt]  1. javascript + typescript       1654  | javascript + typescript 1654  совпадает
+00:53:39 [pairs-tuned-vl8bt]  2. javascript + react            1406  | javascript + react 1406  совпадает
+00:53:39 [pairs-tuned-vl8bt]  3. react + typescript            1320  | react + typescript 1320  совпадает
+00:53:39 [pairs-tuned-vl8bt]  4. git + javascript              1307  | git + javascript 1307  совпадает
+00:53:39 [pairs-tuned-vl8bt]  5. html + javascript             1058  | html + javascript 1058  совпадает
+00:53:39 [pairs-tuned-vl8bt]  6. css + javascript               909  | css + javascript 909  совпадает
+00:53:39 [pairs-tuned-vl8bt]  7. css + html                     842  | css + html 842  совпадает
+00:53:39 [pairs-tuned-vl8bt]  8. git + typescript               790  | git + typescript 790  совпадает
+00:53:39 [pairs-tuned-vl8bt]  9. html5 + javascript             780  | html5 + javascript 780  совпадает
+00:53:39 [pairs-tuned-vl8bt] 10. css3 + javascript              757  | css3 + javascript 757  совпадает
+00:53:39 [pairs-tuned-vl8bt] топ-10 СОВПАЛ с ДЗ 3; sha256 k2_pairs.csv f073918f0709a7cb..., ДЗ 3 f073918f0709a7cb... -> файл пар совпадает с ДЗ 3 целиком
+00:53:39 [pairs-tuned-vl8bt] пик памяти: cgroup memory.peak = 817.8 МиБ, ru_maxrss = 823.8 МиБ, предел cgroup = 992 МиБ, время 4.4 с

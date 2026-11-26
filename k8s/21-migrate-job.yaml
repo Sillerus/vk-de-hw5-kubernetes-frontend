@@ -1,0 +1,23 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: s3-migrate
+  namespace: hw5
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        command: ["python3", "/app/s3tool.py", "migrate"]
+        env:
+        - {name: SRC_ENDPOINT, valueFrom: {configMapKeyRef: {name: s3-endpoints, key: HOST_S3}}}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits:   {cpu: "1", memory: 512Mi}

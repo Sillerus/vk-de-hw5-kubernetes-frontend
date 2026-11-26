@@ -1,0 +1,4 @@
+FROM ubuntu:24.04
+COPY --chmod=755 rustfs /usr/local/bin/rustfs
+EXPOSE 9000 9001
+ENTRYPOINT ["/usr/local/bin/rustfs", "server"]

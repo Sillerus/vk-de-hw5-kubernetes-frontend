@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pairs-map
+  namespace: hw5
+spec:
+  completionMode: Indexed
+  completions: 8
+  parallelism: 3
+  backoffLimitPerIndex: 1
+  template:
+    metadata:
+      labels: {app: pairs, step: "2"}
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: map
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        args: ["map", "--chunks", "8"]
+        env:
+        - {name: RUN, value: "parallel"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 500m, memory: 384Mi}
+          limits:   {cpu: 500m, memory: 512Mi}

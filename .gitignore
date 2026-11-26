@@ -1,0 +1,5 @@
+bin/*
+!bin/.gitkeep
+__pycache__/
+*.pyc
+toolbox/kind

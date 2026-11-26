@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pairs-reduce
+  namespace: hw5
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: pairs, step: "2"}
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: reduce
+        image: docker.io/hw5/pairs-job:1.0
+        imagePullPolicy: Never
+        args: ["reduce", "--chunks", "8"]
+        env:
+        - {name: RUN, value: "parallel"}
+        - {name: TZ, value: "MSK-3"}
+        - {name: S3_ENDPOINT, value: "http://rustfs.hw5.svc.cluster.local:9000"}
+        envFrom:
+        - secretRef: {name: s3-creds}
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits:   {cpu: "1", memory: 512Mi}

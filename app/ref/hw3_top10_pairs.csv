@@ -1,0 +1,11 @@
+rank,skill1,skill2,vacancies,n_salary,median_salary
+1,javascript,typescript,1654,615,150000.00
+2,javascript,react,1406,550,140000.00
+3,react,typescript,1320,481,150000.00
+4,git,javascript,1307,662,120000.00
+5,html,javascript,1058,553,107500.00
+6,css,javascript,909,485,104400.00
+7,css,html,842,453,100000.00
+8,git,typescript,790,354,145000.00
+9,html5,javascript,780,445,110000.00
+10,css3,javascript,757,436,110000.00

@@ -1,0 +1,8 @@
+bin/
+logs/
+report/
+k8s/
+scripts/
+toolbox/
+*.ps1
+.git/

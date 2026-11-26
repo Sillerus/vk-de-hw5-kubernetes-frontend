@@ -1,0 +1,19 @@
+
+[00:52:41] $ docker run -d --name hw5-host-s3 --network kind   -v hw5-hostdisk1:/data/disk1 -v hw5-hostdisk2:/data/disk2 -v hw5-hostdisk3:/data/disk3 -v hw5-hostdisk4:/data/disk4   -e RUSTFS_ACCESS_KEY -e RUSTFS_SECRET_KEY -e RUSTFS_ERASURE_SET_DRIVE_COUNT=4 -e RUSTFS_STORAGE_CLASS_STANDARD=EC:2   -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true hw5/rustfs:1.0.1 /data/disk1 /data/disk2 /data/disk3 /data/disk4
+797708e7d1eb6bd1dbba688c0cc062ab83a1d748df83409609403fa8666aeafa
+
+[00:52:42] $ curl -s -o /dev/null -w 'хранилище ДЗ 2: контейнер hw5-host-s3, IP в сети kind 172.20.0.4, health %{http_code}\n' http://hw5-host-s3:9000/health
+хранилище ДЗ 2: контейнер hw5-host-s3, IP в сети kind 172.20.0.4, health 200
+
+[00:52:42] $ ls -l $DATA/it_vacancies_2024.csv; sha256sum $DATA/it_vacancies_2024.csv
+-rwxrwxrwx 1 root root 847619384 Oct 21 14:33 /work/data/it_vacancies_2024.csv
+303db922b541e4440906f5a7e8be32fb55e8808f950ffddb8c272f1548212a65  /work/data/it_vacancies_2024.csv
+
+[00:52:53] $ S3_ENDPOINT=http://hw5-host-s3:9000 python3 /work/repo/app/s3tool.py upload /work/data/it_vacancies_2024.csv
+bucket created: hh-lake
+upload /work/data/it_vacancies_2024.csv -> s3://hh-lake/raw/it_vacancies_2024.csv: 18.6 s
+   847619384 s3://hh-lake/raw/it_vacancies_2024.csv
+назначение http://hw5-host-s3:9000/hh-lake/raw/it_vacancies_2024.csv: 847619384 байт, sha256 303db922b541e4440906f5a7e8be32fb55e8808f950ffddb8c272f1548212a65
+
+[00:53:14] $ kubectl get configmap -n hw5 s3-endpoints -o jsonpath="{.data}"; echo
+{"HOST_S3":"http://172.20.0.4:9000"}
